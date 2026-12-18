@@ -22,6 +22,7 @@ import {
   EXEC_SET_VAR,
   UNCONFIRMED_RUN_VAR,
   WORKFLOW_SET_VAR,
+  createRunBaselines,
   needsFixture,
   runAppearMs,
   newestRun,
@@ -50,13 +51,6 @@ import {
  * the component and wrong in the journal behind it. Those are the
  * failures L9 exists to catch.
  *
- * # The one thing every case does before it presses anything
- *
- * It reads the newest run this set already has, so that "the run that
- * just started" is a run this case caused rather than one it inherited. A
- * set with history would otherwise hand back yesterday's run instantly
- * and every assertion below would be about the wrong thing.
- *
  * # Why the verdicts are read from the named groups
  *
  * `WorkflowStatusSplit` draws three verdicts and the whole point of the
@@ -73,6 +67,19 @@ import {
 // pages; this file waits on a deployment to come round to a set.
 test.describe.configure({ timeout: 480_000 });
 
+const runBaseline = createRunBaselines();
+
+function sharedSets(workflow: {
+  happySet: string | null;
+  execSet: string | null;
+  beforeFailSet: string | null;
+  afterFailSet: string | null;
+}): string[] {
+  return [workflow.happySet, workflow.execSet, workflow.beforeFailSet, workflow.afterFailSet].filter(
+    (set): set is string => set !== null
+  );
+}
+
 test.describe("a workflow run, driven from the browser", () => {
   test.beforeEach(async ({ bm }) => {
     needs(
@@ -88,7 +95,7 @@ test.describe("a workflow run, driven from the browser", () => {
 
     const wf = new WorkflowScreens(page);
     await wf.gotoSet(set!);
-    const before = await newestRun(bm.api, set!);
+    const baseline = await runBaseline(bm.api, set!, sharedSets(deployment.workflow));
     await expect(wf.runControl()).toBeEnabled();
     // NOT pressed: `POST /api/v1/operations` is refused with
     // DESTRUCTIVE_OPERATIONS_DISABLED on every deployment, because
@@ -99,7 +106,7 @@ test.describe("a workflow run, driven from the browser", () => {
     // run whose hooks really executed; only the button press is
     // unavailable.
 
-    const started = await waitForNewRun(bm.api, set!, before?.run_id ?? null, runAppearMs());
+    const started = await waitForNewRun(bm.api, set!, baseline, runAppearMs());
     const settled = await waitForRunToSettle(bm.api, started.run_id);
     expect(settled.state, "the happy fixture's run ended in " + settled.state).toBe("success");
 
@@ -148,11 +155,10 @@ test.describe("a workflow run, driven from the browser", () => {
     // the only evidence that separates the two.
     const wf = new WorkflowScreens(page);
     await wf.gotoSet(set!);
-    const before = await newestRun(bm.api, set!);
+    const baseline = await runBaseline(bm.api, set!, sharedSets(deployment.workflow));
     await expect(wf.runControl()).toBeEnabled();
-    // Observed rather than initiated; see the first case in this file.
 
-    const started = await waitForNewRun(bm.api, set!, before?.run_id ?? null, runAppearMs());
+    const started = await waitForNewRun(bm.api, set!, baseline, runAppearMs());
     const settled = await waitForRunToSettle(bm.api, started.run_id);
 
     // Deliberately NOT "the run ended in success". What this case is
@@ -251,10 +257,9 @@ test.describe("a workflow run, driven from the browser", () => {
 
     const wf = new WorkflowScreens(page);
     await wf.gotoSet(set!);
-    const before = await newestRun(bm.api, set!);
-    // Observed rather than initiated; see the first case in this file.
+    const baseline = await runBaseline(bm.api, set!, sharedSets(deployment.workflow));
 
-    const started = await waitForNewRun(bm.api, set!, before?.run_id ?? null, runAppearMs());
+    const started = await waitForNewRun(bm.api, set!, baseline, runAppearMs());
     const settled = await waitForRunToSettle(bm.api, started.run_id);
 
     await wf.gotoRun(settled.run_id);
@@ -276,10 +281,9 @@ test.describe("a workflow run, driven from the browser", () => {
 
     const wf = new WorkflowScreens(page);
     await wf.gotoSet(set!);
-    const before = await newestRun(bm.api, set!);
-    // Observed rather than initiated; see the first case in this file.
+    const baseline = await runBaseline(bm.api, set!, sharedSets(deployment.workflow));
 
-    const started = await waitForNewRun(bm.api, set!, before?.run_id ?? null, runAppearMs());
+    const started = await waitForNewRun(bm.api, set!, baseline, runAppearMs());
     const settled = await waitForRunToSettle(bm.api, started.run_id);
 
     await wf.gotoRun(settled.run_id);

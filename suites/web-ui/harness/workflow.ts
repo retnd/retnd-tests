@@ -727,6 +727,22 @@ export async function newestRun(
   return (runs ?? [])[0] ?? null;
 }
 
+export function createRunBaselines(): (
+  api: APIRequestContext,
+  backupSetId: string,
+  alongside: readonly string[]
+) => Promise<string | null> {
+  const newest = new Map<string, string | null>();
+
+  return async (api, backupSetId, alongside) => {
+    for (const id of newest.has(backupSetId) ? [] : [backupSetId, ...alongside]) {
+      if (!newest.has(id)) newest.set(id, (await newestRun(api, id))?.run_id ?? null);
+    }
+
+    return newest.get(backupSetId) ?? null;
+  };
+}
+
 /** Waits until this set has a run that is not `excludingRunId`.
  *
  *  The exclusion is what makes "read the run this case is about" honest:
