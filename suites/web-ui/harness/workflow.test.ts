@@ -36,9 +36,11 @@
 // does name a timeout names a 200ms one to assert what a silent rig
 // produces without spending a minute finding out.
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { APIRequestContext } from "@playwright/test";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -52,6 +54,7 @@ import {
   RUNNER_UP_REQUEST,
   WORKFLOW_CONTROL_VAR,
   WORKFLOW_SET_VAR,
+  createRunBaselines,
   crashEngine,
   resolveWorkflowControl,
   resolveWorkflowFixtures,
@@ -206,5 +209,84 @@ describe("taking the Host Workflow Runner away", () => {
     expect(failure.message).toContain("the card still said Hooks valid");
     expect(failure.message).toContain("the runner socket is already bound");
     expect(failure.cause).toBeInstanceOf(Error);
+  });
+});
+
+function runsApi(newest: Record<string, string | null>): { api: APIRequestContext; asked: string[] } {
+  const asked: string[] = [];
+  const api = {
+    get: async (url: string) => {
+      const set = decodeURIComponent(new URL(url, "http://deployment.invalid").searchParams.get("backup_set") ?? "");
+      asked.push(set);
+      const runId = newest[set] ?? null;
+
+      return {
+        status: () => 200,
+        json: async () => ({ runs: runId === null ? [] : [{ run_id: runId }] })
+      };
+    }
+  } as unknown as APIRequestContext;
+
+  return { api, asked };
+}
+
+describe("the run each workflow set had before a file started waiting", () => {
+  it("reads every set it is told about on the first ask, and answers for the one asked", async () => {
+    const { api, asked } = runsApi({ "e2e/a": "run-a1", "e2e/b": "run-b1", "e2e/c": "run-c1" });
+    const baseline = createRunBaselines();
+
+    expect(await baseline(api, "e2e/b", ["e2e/a", "e2e/c"])).toBe("run-b1");
+    expect(asked.sort()).toEqual(["e2e/a", "e2e/b", "e2e/c"]);
+  });
+
+  it("never reads a set again once it has one, even after a newer run has appeared", async () => {
+    const newest: Record<string, string | null> = { "e2e/a": "run-a1", "e2e/b": "run-b1" };
+    const { api, asked } = runsApi(newest);
+    const baseline = createRunBaselines();
+    await baseline(api, "e2e/a", ["e2e/b"]);
+
+    newest["e2e/a"] = "run-a2";
+    newest["e2e/b"] = "run-b2";
+
+    expect(await baseline(api, "e2e/b", ["e2e/a"])).toBe("run-b1");
+    expect(await baseline(api, "e2e/a", [])).toBe("run-a1");
+    expect(asked).toHaveLength(2);
+  });
+
+  it("counts a set with no run as having a baseline of none, and keeps it", async () => {
+    const newest: Record<string, string | null> = { "e2e/a": null };
+    const { api, asked } = runsApi(newest);
+    const baseline = createRunBaselines();
+
+    expect(await baseline(api, "e2e/a", [])).toBeNull();
+    newest["e2e/a"] = "run-a1";
+
+    expect(await baseline(api, "e2e/a", [])).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("reads a set it was not told about the first time when it is asked for", async () => {
+    const { api, asked } = runsApi({ "e2e/a": "run-a1", "e2e/late": "run-late1" });
+    const baseline = createRunBaselines();
+    await baseline(api, "e2e/a", []);
+
+    expect(await baseline(api, "e2e/late", [])).toBe("run-late1");
+    expect(asked).toEqual(["e2e/a", "e2e/late"]);
+  });
+
+  it("is what every case in workflow-run.spec.ts waits against, except the one that attaches a global stage", () => {
+    const spec = readFileSync(
+      fileURLToPath(new URL("../e2e/workflow-run.spec.ts", import.meta.url)),
+      "utf8"
+    );
+    const waits = spec.match(/waitForNewRun\([^)]*\)/g) ?? [];
+    const ownBaseline = waits.filter((wait) => wait.includes("before?.run_id"));
+    const sharedBaseline = waits.filter((wait) => wait.includes("baseline"));
+
+    expect(spec).toContain("createRunBaselines()");
+    expect(waits).toHaveLength(5);
+    expect(ownBaseline).toHaveLength(1);
+    expect(sharedBaseline).toHaveLength(4);
+    expect(spec.indexOf("withGlobalBeforeDir(bm.api")).toBeLessThan(spec.indexOf("before?.run_id"));
   });
 });
