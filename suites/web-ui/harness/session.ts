@@ -13,7 +13,7 @@
 //  1. GET any page. `apps/common/csrf`'s EnsureCookie runs in front of
 //     EVERY response this service sends, precisely so a fresh client has a
 //     token to echo before it needs one, and sets `retnd_csrf` (or, on an
-//     older build, `backupd_csrf` or `bm_csrf` - see LEGACY_CSRF_COOKIE).
+//     older build, `backupd_csrf` - see LEGACY_CSRF_COOKIE).
 //  2. POST /api/v1/auth/login carrying that cookie AND its value again in
 //     the `X-CSRF-Token` header. The cookie is what a cross-site attacker
 //     can make a browser send; the header is what it cannot read to
@@ -52,43 +52,11 @@ export const CSRF_HEADER = "X-CSRF-Token";
 export const SESSION_COOKIE = "retnd_session";
 export const BOOTSTRAP_HEADER = "X-Bootstrap-Token";
 
-/** What those two cookies were called before this product's last two
- *  renames, and why all three names are still here.
- *
- *  The product reads any of the three and writes only the current one:
- *  `apps/common/csrf` holds them in exactly this order in `cookieNames`
- *  (`CookieName`, `LegacyCookieName`, `EarlierCookieName`), with
- *  `apps/common/auth/local`'s `sessionCookieNames` beside it, so a bundle
- *  cached from before either rename keeps working while a fresh client is
- *  issued the new name. This suite mirrors that list rather than
- *  inventing its own order, for a different reason than the product has:
- *  it is pinned at a build under test that may be on either side of
- *  either rename, and a run against an older image should assert on the
- *  product rather than die in a fixture.
- *
- *  `backupd_*` is what EPIC R (backupd#885) renamed; `bm_*` is what
- *  backupd#794 renamed before it, and that window closes with the
- *  product's, in the same release and by the same issue — this list
- *  shortens when `apps/common/csrf`'s does, not before and not after.
- *
- *  The old names ALONE are exactly how this suite spent a release
- *  reporting nothing: every case failed in the worker fixture with "GET /
- *  set no bm_csrf cookie" before it could assert anything at all. Which
- *  is the argument for reading every name and preferring the newest,
- *  rather than for tracking one. */
 export const LEGACY_CSRF_COOKIE = "backupd_csrf";
 export const LEGACY_SESSION_COOKIE = "backupd_session";
-export const EARLIER_CSRF_COOKIE = "bm_csrf";
-export const EARLIER_SESSION_COOKIE = "bm_session";
 
-/** Every accepted CSRF cookie name, newest first, and the session's the
- *  same. Mirrors `apps/common/csrf`'s `cookieNames` exactly. */
-export const CSRF_COOKIE_NAMES = [CSRF_COOKIE, LEGACY_CSRF_COOKIE, EARLIER_CSRF_COOKIE] as const;
-export const SESSION_COOKIE_NAMES = [
-  SESSION_COOKIE,
-  LEGACY_SESSION_COOKIE,
-  EARLIER_SESSION_COOKIE
-] as const;
+export const CSRF_COOKIE_NAMES = [CSRF_COOKIE, LEGACY_CSRF_COOKIE] as const;
+export const SESSION_COOKIE_NAMES = [SESSION_COOKIE, LEGACY_SESSION_COOKIE] as const;
 
 /** Reads one cookie's value out of what a request context is holding. */
 export function cookieValue(cookies: readonly Cookie[], name: string): string {

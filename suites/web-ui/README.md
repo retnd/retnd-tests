@@ -88,8 +88,7 @@ refused. It now does what the client does (`harness/session.ts`):
 1. GET any page. `apps/common/csrf`'s `EnsureCookie` runs in front of
    every response precisely so a fresh client has a token before it needs
    one, and sets `retnd_csrf` (`backupd_csrf` on a build from before EPIC
-   R, `bm_csrf` on one from before backupd#794; the harness reads all
-   three, newest first, exactly as the product does).
+   R; the harness reads both, newest first).
 2. POST `/api/v1/auth/login` carrying that cookie and its value again in
    `X-CSRF-Token`. The cookie is what a cross-site attacker can make a
    browser send; the header is what it cannot read to construct.
