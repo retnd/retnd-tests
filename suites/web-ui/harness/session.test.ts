@@ -30,13 +30,13 @@
 
 import { describe, expect, it } from "vitest";
 
+import * as sessionModule from "./session";
+
 import {
   BOOTSTRAP_HEADER,
   CSRF_COOKIE,
   CSRF_COOKIE_NAMES,
   CSRF_HEADER,
-  EARLIER_CSRF_COOKIE,
-  EARLIER_SESSION_COOKIE,
   LEGACY_CSRF_COOKIE,
   LEGACY_SESSION_COOKIE,
   SESSION_COOKIE,
@@ -66,19 +66,18 @@ describe("the names the handshake is made of", () => {
     expect(BOOTSTRAP_HEADER).toBe("X-Bootstrap-Token");
   });
 
-  it("still knows what both cookies were called before EPIC R and before backupd#794", () => {
+  it("still knows what both cookies were called before EPIC R", () => {
     expect(LEGACY_CSRF_COOKIE).toBe("backupd_csrf");
     expect(LEGACY_SESSION_COOKIE).toBe("backupd_session");
-    expect(EARLIER_CSRF_COOKIE).toBe("bm_csrf");
-    expect(EARLIER_SESSION_COOKIE).toBe("bm_session");
   });
 
-  it("lists every accepted name newest first, like apps/common/csrf's cookieNames", () => {
-    // The ORDER is the contract, not just the membership: the read below
-    // returns the first name it finds, so a list in any other order
-    // answers with a stale token on a jar that holds two.
-    expect([...CSRF_COOKIE_NAMES]).toEqual(["retnd_csrf", "backupd_csrf", "bm_csrf"]);
-    expect([...SESSION_COOKIE_NAMES]).toEqual(["retnd_session", "backupd_session", "bm_session"]);
+  it("no longer knows the bm_ names", () => {
+    expect(Object.keys(sessionModule).filter((name) => name.startsWith("EARLIER_"))).toEqual([]);
+  });
+
+  it("lists every accepted name newest first", () => {
+    expect([...CSRF_COOKIE_NAMES]).toEqual(["retnd_csrf", "backupd_csrf"]);
+    expect([...SESSION_COOKIE_NAMES]).toEqual(["retnd_session", "backupd_session"]);
   });
 });
 
@@ -88,27 +87,24 @@ describe("reading the handshake's cookies out of a jar", () => {
     expect(sessionCookieValue(jar(["retnd_session", "session-value"]))).toBe("session-value");
   });
 
-  it("reads the names a build from before either rename issues", () => {
-    // The half that lets this suite be pointed at an older image and
-    // report on the product rather than dying in a fixture.
+  it("reads the names a build from before EPIC R issues", () => {
     expect(csrfCookieValue(jar(["backupd_csrf", "pre-epic-r-csrf"]))).toBe("pre-epic-r-csrf");
     expect(sessionCookieValue(jar(["backupd_session", "pre-epic-r-session"]))).toBe(
       "pre-epic-r-session"
     );
-    expect(csrfCookieValue(jar(["bm_csrf", "old-csrf"]))).toBe("old-csrf");
-    expect(sessionCookieValue(jar(["bm_session", "old-session"]))).toBe("old-session");
+  });
+
+  it("does not read the bm_ names", () => {
+    expect(csrfCookieValue(jar(["bm_csrf", "old-csrf"]))).toBe("");
+    expect(sessionCookieValue(jar(["bm_session", "old-session"]))).toBe("");
   });
 
   it("prefers the newest name when a jar holds more than one", () => {
-    // A jar mid-rename. The newest name is the one the service just set,
-    // and it is the one ui/shared/src/api/client.ts echoes. Asserted
-    // across all three, because a two-name preference that happens to
-    // work says nothing about which of the two older ones wins.
-    const all = jar(["bm_csrf", "oldest"], ["backupd_csrf", "older"], ["retnd_csrf", "new"]);
+    const all = jar(["backupd_csrf", "older"], ["retnd_csrf", "new"]);
     expect(csrfCookieValue(all)).toBe("new");
-    expect(csrfCookieValue(jar(["bm_csrf", "oldest"], ["backupd_csrf", "older"]))).toBe("older");
-    const sessions = jar(["bm_session", "oldest"], ["backupd_session", "older"]);
-    expect(sessionCookieValue(sessions)).toBe("older");
+    expect(sessionCookieValue(jar(["backupd_session", "older"], ["retnd_session", "new"]))).toBe(
+      "new"
+    );
   });
 
   it("answers with an empty string when no accepted name is there, never undefined", () => {

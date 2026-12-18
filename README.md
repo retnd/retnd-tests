@@ -97,7 +97,7 @@ a use of it, or a compat window with an owner:
 |---|---|---|
 | `suites/cli/cases/global/g6-…`, `g7-…` (`invoke_as: backupd`, and their docs) | the retired filename the binary is reached THROUGH, proving nothing dispatches on `argv[0]` | permanent |
 | `tools/getbuild/handshake.go`'s version parser and `handshake_test.go`'s table (`retnd`, `backupd`, `rbm`, `backup-manager`) | every spelling the product has ever printed, because the pin may name a build on either side of any rename | permanent |
-| `suites/web-ui/harness/session.ts`'s `backupd_*` and `bm_*` cookie names, and `session.test.ts`'s assertions about them | read-compat, mirroring `apps/common/csrf`'s own `cookieNames` list | closes with the product's, same issue and release |
+| `suites/web-ui/harness/session.ts`'s `backupd_*` cookie names, and `session.test.ts`'s assertions about them | read-compat for a build from before EPIC R | until the pin moves past a build that issues them |
 | `suites/web-ui/harness/engine.ts` and the two Activity specs (`dial tcp: lookup rclone-manager …`) | a verbatim quotation of a log line from a reported incident, whose CAUSE was a container rename; rewriting it falsifies the record | permanent |
 | `/backupd-web` in `docs/pinning.md`, `suites/cli/COVERAGE.md`, `tools/getbuild/getbuild.go` and g6's doc | a path that really is in the image: R1.5 (backupd#890) kept it for one release as a hardlink to `/retnd-web`, because published compose files name it in `command:` | closes with the hardlink |
 | `core/cmd/backupd` in `docs/pinning.md` and `tools/getbuild/getbuild.go` | the package directory the Go builder used to compile, named in the sentence explaining why source mode cannot build a pre-rename sha | permanent |
