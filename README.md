@@ -7,13 +7,14 @@
 End-to-end test suites for [`retnd`](https://github.com/retnd/retnd),
 run from outside it, against a build it has already released.
 
-Three suites live here:
+Four suites live here:
 
 | Suite | What it is | Status |
 |---|---|---|
 | **A. CLI contract** | `retnd` driven black-box: argv in, exit code plus stdout plus stderr plus resulting on-disk state out | built, `make suite-a` |
 | **B. Web UI** | the Playwright suite, driving a real deployment: browser to `serve-ui` to the proxy to `serve` to SQLite | built, `make suite-b` against a running rig, see [`suites/web-ui/README.md`](suites/web-ui/README.md) |
 | **C. UI to CLI equivalence** | every backend-affecting UI action proved equal to its CLI equivalent by comparing resulting backend state | built, `make suite-c`, with the matrix in [`suites/equivalence/MATRIX.md`](suites/equivalence/MATRIX.md) |
+| **W. The incremental story** | EPIC W ([retnd#1707](https://github.com/retnd/retnd/issues/1707)) walked from outside: a fresh install on the defaults, a first full run and three incremental ones, each point restored byte for byte, a retention apply, a full maintenance window, the kill switch, a clean machine recovering from the repository and the passphrase, and 0.8.1 started on what this build left | built, `make suite-w`. It needs a build with EPIC W in it, so it is not in `make gate` while `build-under-test.json` names 0.8.0, and the upgrade test builds the 0.8.1 release from source to roll back to |
 
 All three share one fixture layer, which is the main reason they share a
 repository. A Web UI test that exercises retention or quarantine needs a
