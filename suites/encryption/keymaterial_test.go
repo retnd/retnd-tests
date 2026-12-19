@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-var identityOnAPage = regexp.MustCompile(`AGE-SECRET-KEY-(PQ-)?1[A-Z0-9]{20,}`)
+var identityOnAPage = regexp.MustCompile(`(?i)AGE-SECRET-KEY-(PQ-)?1[A-Z0-9]{20,}`)
 
 func carriesKeyMaterial(surface []byte, materials []string) bool {
 	if identityOnAPage.Match(surface) {
@@ -24,6 +24,7 @@ func carriesKeyMaterial(surface []byte, materials []string) bool {
 		}
 		for _, rendering := range []string{
 			string(raw),
+			strings.ToLower(string(raw)),
 			base64.StdEncoding.EncodeToString(raw),
 			base64.RawStdEncoding.EncodeToString(raw),
 			base64.RawURLEncoding.EncodeToString(raw),
