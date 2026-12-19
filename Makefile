@@ -19,6 +19,7 @@ help:
 	@echo "make suite-b     the Web UI Playwright suite (needs a browser and a running deployment; see suites/web-ui)"
 	@echo "make suite-c     the UI-to-CLI equivalence suite (needs a browser; see suites/equivalence)"
 	@echo "make suite-w     EPIC W's incremental story and the 0.8.1 upgrade and rollback (no browser, no Docker)"
+	@echo "make suite-d     the encrypted-copy key lifecycle against two S3 servers (needs docker; see suites/encryption)"
 
 .PHONY: build
 build:
@@ -99,3 +100,7 @@ suite-c:
 .PHONY: suite-c-install
 suite-c-install:
 	cd suites/equivalence && npm ci && npx playwright install chromium
+
+.PHONY: suite-d
+suite-d:
+	$(GO) test ./suites/encryption/... -count=1

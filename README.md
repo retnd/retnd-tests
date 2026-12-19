@@ -188,6 +188,7 @@ suites/
   cli/                     Suite A: harness, cases, COVERAGE.md
   web-ui/                  Suite B: the browser, against a real deployment
   equivalence/             Suite C
+  encryption/              the external key lifecycle, with real encrypted copies on two S3 servers
 findings/                  contract-versus-observed discrepancies
 docs/                      pinning, and the CI signal design
 ```
