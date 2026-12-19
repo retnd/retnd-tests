@@ -102,10 +102,12 @@ func TestTheKeyMaterialScannerCanFail_1517(t *testing.T) {
 		t.Fatalf("the scanner sees key material in a line that has none")
 	}
 	for name, surface := range map[string][]byte{
-		"the identity itself":    []byte("provider: " + material),
-		"its base64 form":        []byte("provider: " + base64.StdEncoding.EncodeToString([]byte(material))),
-		"its hex form":           []byte("provider: " + hex.EncodeToString([]byte(material))),
-		"another identity shape": []byte("AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"),
+		"the identity itself":        []byte("provider: " + material),
+		"its base64 form":            []byte("provider: " + base64.StdEncoding.EncodeToString([]byte(material))),
+		"its hex form":               []byte("provider: " + hex.EncodeToString([]byte(material))),
+		"another identity shape":     []byte("AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"),
+		"its lowercase form":         []byte("provider: " + strings.ToLower(material)),
+		"another lowercase identity": []byte("age-secret-key-1qqqqqqqqqqqqqqqqqqqqqqqqqqqqq"),
 	} {
 		if !carriesKeyMaterial(surface, []string{material}) {
 			t.Errorf("the scanner missed %s", name)
