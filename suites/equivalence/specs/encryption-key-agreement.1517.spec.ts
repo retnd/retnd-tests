@@ -3,7 +3,6 @@ import { signIn } from "../harness/fixtures";
 import type { Build } from "../harness/tools";
 import type { Page } from "@playwright/test";
 
-const clipped = (s: string) => (s.length <= 80 ? s : s.slice(0, 80) + "…");
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 interface PlanCandidate {
@@ -102,6 +101,7 @@ test.describe("retnd#1517: the browser and the CLI agree on a refused move and o
     const rows = copies.locator("tbody tr");
     await expect(rows).toHaveCount(2);
     await expect(refusing).toContainText("No copy under");
+    await expect(refusing).toContainText("refused by a retention tier");
     await expect(refusing.getByRole("button", { name: "Choose a destination" })).toBeDisabled();
     await expect(refusing.getByRole("radio")).toHaveCount(0);
     const onCard = new Map<string, string>();
@@ -112,7 +112,7 @@ test.describe("retnd#1517: the browser and the CLI agree on a refused move and o
       await expect(verdict).toContainText("refused: ");
       onCard.set(artifact, squash(await verdict.innerText()).replace(/^refused: /, ""));
       const planned = cardCandidates.find((c) => c.artifact_id === artifact);
-      expect(squash(await verdict.innerText()), "the card draws something other than the clipped sentence its own plan carries").toBe("refused: " + clipped(squash(planned?.reason ?? "")));
+      expect(squash(await verdict.innerText()), "the card draws something other than the whole sentence its own plan carries").toBe("refused: " + squash(planned?.reason ?? ""));
     }
 
     const dry = await dryRun(build, cli, first);
@@ -122,7 +122,7 @@ test.describe("retnd#1517: the browser and the CLI agree on a refused move and o
     for (const m of dry.stdout.matchAll(refusedLine)) {
       expect(m[2]).toBe("store_a");
       expect(m[3]).toBe("tier_still_selects");
-      onCli.set(m[1], clipped(squash(m[4])));
+      onCli.set(m[1], squash(m[4]));
     }
     expect([...onCard.keys()].sort()).toEqual(["production/pg/a.dump", "production/pg/b.dump"]);
     expect(onCard, "the keys card and the CLI dry run name different reasons").toEqual(onCli);
