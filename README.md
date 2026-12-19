@@ -16,7 +16,7 @@ Four suites live here:
 | **C. UI to CLI equivalence** | every backend-affecting UI action proved equal to its CLI equivalent by comparing resulting backend state | built, `make suite-c`, with the matrix in [`suites/equivalence/MATRIX.md`](suites/equivalence/MATRIX.md) |
 | **W. The incremental story** | EPIC W ([retnd#1707](https://github.com/retnd/retnd/issues/1707)) walked from outside: a fresh install on the defaults, a first full run and three incremental ones, each point restored byte for byte, a retention apply, a full maintenance window, the kill switch, a clean machine recovering from the repository and the passphrase, and 0.8.1 started on what this build left | built, `make suite-w`. It needs a build with EPIC W in it, so it is not in `make gate` while `build-under-test.json` names 0.8.0, and the upgrade test builds the 0.8.1 release from source to roll back to |
 
-All three share one fixture layer, which is the main reason they share a
+Suites A to C share one fixture layer, which is the main reason they share a
 repository. A Web UI test that exercises retention or quarantine needs a
 backend seeded with the same artifacts, states and config that the
 equivalent CLI test needs, and maintaining that twice would guarantee the

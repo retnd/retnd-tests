@@ -19,12 +19,19 @@ func TestAFreshInstallReachesAVerifiedRestorePointFromTheDefaults_1707(t *testin
 
 	create := d.retnd("backup-set", "create", "nas/docs",
 		"--remote-type", "local", "--remote-path", src,
-		"--state-database", d.state)
+		"--state-database", d.state,
+		"--repository-domain", "home",
+		"--repository-isolation", "isolated",
+		"--generate-repository-passphrase",
+		"--repository-location", d.path("backups"))
 	if create.code != 0 {
-		t.Fatalf("on a deployment with no config.yaml yet, a create that answers only the questions the wizard asks of a directory on this machine has to succeed on the defaults, because the default engine for that source is the incremental one (FR-109) and its repository domain can be had without hand-editing (FR-112). It did not:\n%s", create)
+		t.Fatalf("on a deployment with no config.yaml yet, a create that answers the questions the wizard asks of a directory on this machine, the domain, its isolation, a generated passphrase and where the repository lives, has to succeed with nothing else, because the default engine for that source is the incremental one (FR-109) and its repository domain is declared by the same create (FR-112). It did not:\n%s", create)
 	}
 	if !strings.Contains(create.stdout, "engine: kopia") {
 		t.Fatalf("the create did not say it chose the incremental engine for a local source\n%s", create)
+	}
+	if !strings.Contains(create.stdout, "never printed") || !strings.Contains(create.stdout, "DEGRADED") {
+		t.Fatalf("the create did not say the generated passphrase is never printed and that the domain reads DEGRADED until it is exported and confirmed\n%s", create)
 	}
 	d.must("run")
 	runs := succeeded(d.snapshots("nas/docs"))
@@ -206,21 +213,22 @@ func TestTheIncrementalStoryFromTheFirstRunToACleanMachine_1707(t *testing.T) {
 		exported := d.path("exported.passphrase")
 		d.must("repository", "passphrase", "export", "home", "--to", exported)
 		d.must("repository", "passphrase", "confirm-export", "home")
-		uuid := d.uuidOf("nas/docs")
 
 		clean := newDeployment(t, cli, t.TempDir())
 		copyTree(t, backupRoot, clean.path("backups", "plain"))
-		otherSource := clean.path("sources", "plain")
-		writeFile(t, filepath.Join(otherSource, "x.txt"), "x\n")
-		clean.must("backup-set", "create", "nas/plain",
-			"--remote-type", "local", "--remote-path", otherSource,
-			"--engine", "artifact", "--local-path", clean.path("backups", "plain"),
-			"--completion-strategy", "stable", "--stable-for", "1s", "--read-only",
-			"--state-database", clean.state)
-		clean.must("repository", "create", "home", "--isolation", "isolated", "--passphrase-file", exported, "--owner", "another-instance")
-		clean.must("backup-set", "create", "nas/docs",
+		declare := []string{"backup-set", "create", "nas/docs",
 			"--remote-type", "local", "--remote-path", clean.path("sources", "gone"),
-			"--repository-domain", "home", "--uuid", uuid, "--no-verify")
+			"--state-database", clean.state,
+			"--repository-domain", "home",
+			"--repository-isolation", "isolated",
+			"--repository-passphrase-file", exported,
+			"--repository-location", clean.path("backups", "plain"),
+			"--no-verify"}
+		refused := clean.retnd(declare...)
+		if refused.code == 0 || !strings.Contains(refused.stderr, "already holds maintenance") || !strings.Contains(refused.stderr, "--repository-owner another-instance") {
+			t.Fatalf("declaring the domain as this instance while the dead machine's maintenance claim stands has to be refused, and say so\n%s", refused)
+		}
+		clean.must(append(declare, "--repository-owner", "another-instance")...)
 
 		found := succeeded(clean.snapshots("nas/docs"))
 		if len(found) == 0 {

@@ -228,32 +228,6 @@ func (d *deployment) artifactNames() []string {
 	return names
 }
 
-func (d *deployment) uuidOf(set string) string {
-	d.t.Helper()
-	raw, err := os.ReadFile(d.config)
-	if err != nil {
-		d.t.Fatal(err)
-	}
-	id := set[strings.Index(set, "/")+1:]
-	lines := strings.Split(string(raw), "\n")
-	for i, line := range lines {
-		if strings.TrimSpace(line) != "- id: "+id {
-			continue
-		}
-		for _, next := range lines[i+1:] {
-			trimmed := strings.TrimSpace(next)
-			if strings.HasPrefix(trimmed, "- id: ") {
-				break
-			}
-			if strings.HasPrefix(trimmed, "uuid: ") {
-				return strings.TrimSpace(strings.TrimPrefix(trimmed, "uuid: "))
-			}
-		}
-	}
-	d.t.Fatalf("%s carries no uuid for %s", d.config, set)
-	return ""
-}
-
 func writeFile(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
