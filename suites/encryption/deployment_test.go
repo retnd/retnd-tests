@@ -25,10 +25,12 @@ type result struct {
 func (r result) both() string { return r.stdout + r.stderr }
 
 type deployment struct {
-	t      *testing.T
-	work   string
-	a, b   *minio
-	config string
+	t          *testing.T
+	work       string
+	a, b       *minio
+	config     string
+	keyFiles   []string
+	transcript lockedBuffer
 }
 
 func newDeployment(t *testing.T) *deployment {
@@ -56,6 +58,7 @@ func newDeployment(t *testing.T) *deployment {
 	d.writeCredentials("b", d.b)
 	d.config = filepath.Join(work, "config.yaml")
 	d.writeConfig()
+	t.Cleanup(d.assertNoKeyMaterialAnywhere)
 	return d
 }
 
@@ -111,7 +114,9 @@ retention:
 
 func (d *deployment) key(name string) string {
 	d.t.Helper()
-	return writeAgeIdentity(d.t, filepath.Join(d.work, "keys"), name)
+	path := writeAgeIdentity(d.t, filepath.Join(d.work, "keys"), name)
+	d.keyFiles = append(d.keyFiles, path)
+	return path
 }
 
 func (d *deployment) backup(name string, daysAgo int) {
@@ -166,6 +171,8 @@ func (d *deployment) retnd(args ...string) result {
 	cmd := d.command(ctx, args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
+	d.transcript.Write(stdout.Bytes())
+	d.transcript.Write(stderr.Bytes())
 	return result{code: exitCode(d.t, args, err), stdout: stdout.String(), stderr: stderr.String()}
 }
 
@@ -230,6 +237,7 @@ func (d *deployment) retndInterruptedAfter(marker string, settle time.Duration, 
 		_ = cmd.Process.Kill()
 		d.t.Fatalf("retnd %s did not stop within 60s of SIGINT:\n%s%s", strings.Join(args, " "), stdout.String(), stderr.String())
 	}
+	d.transcript.Write([]byte(stdout.String() + stderr.String()))
 	return result{code: exitCode(d.t, args, err), stdout: stdout.String(), stderr: stderr.String()}
 }
 
