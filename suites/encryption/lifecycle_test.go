@@ -59,6 +59,17 @@ func TestAnExternalKeyIsKeptSupersededMovedRetiredAndForgotten_1517(t *testing.T
 		"3 ACTIVE copies are still under keys that are no longer written under ("+k1.id+": 3).",
 		"retnd encryption reencrypt --key <id> --dry-run")
 
+	early := d.must("encryption", "reencrypt", "--key", k1.id, "--dry-run")
+	expect(t, "the dry run while the daily tier still selects store_a", early, 0,
+		"production/pg/a.dump on store_a: refused (tier_still_selects)",
+		"production/pg/b.dump on store_a: refused (tier_still_selects)",
+		"retnd settings patch --tier-medium NAME=store_b",
+		"dry run: 1 would be re-encrypted, 2 refused; nothing was changed")
+	if after := d.keyWith("superseded"); after.copies != 3 {
+		t.Errorf("a refused dry run moved copies: the superseded key records %d, want 3", after.copies)
+	}
+
+	moveTierTo(d, "store_b")
 	dry := d.must("encryption", "reencrypt", "--key", k1.id, "--dry-run")
 	expect(t, "the dry run", dry, 0,
 		"production/pg/a.dump on store_a: would be re-encrypted onto store_b (read from the old copy)",
@@ -72,7 +83,6 @@ func TestAnExternalKeyIsKeptSupersededMovedRetiredAndForgotten_1517(t *testing.T
 		t.Errorf("a dry run moved copies: the superseded key records %d, want 3", after.copies)
 	}
 
-	moveTierTo(d, "store_b")
 	run := d.retnd("encryption", "reencrypt", "--key", k1.id, "--to", "store_b")
 	expect(t, "the run", run, 0, "reencrypt: 3 planned, 0 resumed, 3 completed, 0 abandoned, 0 refused")
 
