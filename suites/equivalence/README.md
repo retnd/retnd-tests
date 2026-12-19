@@ -96,6 +96,10 @@ Every one of those behaviours has a paired negative control in
 `tools/equivstate/equivstate_test.go`. A differ nobody has seen fail is not
 a differ, and this one has been seen to fail on each dimension separately.
 
+## An S3 medium without docker
+
+A retained copy needs an S3 medium, and this suite runs in a container with no docker daemon. `harness/s3.ts` is the answer: a small S3 server inside the spec process, one per side, that speaks what rclone and the AWS SDK send retnd. `harness/encryption.ts` builds a pair of external-key deployments on top of it, with the same age identities on both sides so the key ids agree, and spawns the CLI asynchronously, because a blocking spawn would stall the S3 server that lives in the same process. `specs/encryption-key-agreement.1517.spec.ts` is the case that uses them.
+
 ## What it proves today
 
 Three rows: the backup-set list read, the retention-policy write, and

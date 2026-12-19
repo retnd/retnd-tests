@@ -214,6 +214,16 @@ are proved in retnd's own `core/tests` and are listed there, not here.
 | Settings > Suite list | `encryption suites` | | **unproved** in this suite; the CLI half is pinned in Suite A (`encryption/suites-list-both-shipped-suites-and-the-default`), the browser half in retnd's `ui/shared/e2e/1319-suite-equivalence.spec.ts` |
 | Dashboard > Re-encrypt under current suite | `encryption reencrypt --suite ID [--dry-run] --to MEDIUM` | the copies moved and the sources retired | **unproved**: needs an encrypted copy on a medium. The selection and the dry run are pinned in Suite A (`encryption/reencrypt-dry-run-changes-nothing`, `encryption/reencrypt-run-without-a-destination-is-a-usage-error`) |
 
+## Encrypted copies under an external key (EPIC V, retnd#1517)
+
+The copy-level rows need an S3 medium, and this suite has no docker, so `harness/s3.ts` is a small S3 server that runs inside the spec process (put, get, head, delete, list, copy, multipart, and the aws-chunked bodies the SDK sends). Each side gets its own, with a `store_a` and a `store_b` bucket. Both sides are built the same way before anything is compared: the same two age identities, three backups, the second identity made the provider with the first kept, a backup under it, and the first key superseded. That leaves two copies under the superseded key on `store_a` and one under the active key.
+
+| UI function | CLI equivalent | Equivalent state means | Status |
+|---|---|---|---|
+| Keys card > Re-encrypt… on a superseded key, while the daily tier still selects the copy's medium | `encryption reencrypt --key K --dry-run`, then `--to store_b` | per copy, the same refusal (`tier_still_selects`) and the same sentence, the card drawing the first 80 characters of it as its clip rule says. The card offers no destination and cannot start the run, the CLI run exits non-zero with 0 planned and 2 refused, and neither side moves anything: the same key registry and the same objects on each medium | **proved** (`specs/encryption-key-agreement.1517.spec.ts`) |
+| Retention > Stored on, tier 1 to `store_b` | `settings patch --tier-medium daily=store_b --acknowledge-medium-disclosure` | the effect, not the file: the move refused above is offered by both sides afterwards, two copies would move and none is refused | **proved** (same spec) |
+| Keys card > Re-encrypt N copies, after the tier moved | `encryption reencrypt --key K --to store_b` | the same key registry (the superseded key at 0 copies, the active key at 3), the same objects and sizes on each medium, and every moved copy decrypt-verifies | **proved** (same spec) |
+
 ## Agent access (EPIC U, retnd#1352)
 
 An agent is a third client of the same contract, so it is held to the same
