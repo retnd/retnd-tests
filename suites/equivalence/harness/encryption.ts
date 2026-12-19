@@ -24,6 +24,7 @@ export interface Side {
   s3: FakeS3;
   firstKey: string;
   secondKey: string;
+  transcript: string[];
 }
 
 export interface Twins {
@@ -31,6 +32,7 @@ export interface Twins {
   ui: Side;
   cli: Side;
   stack: Stack;
+  identities: [string, string];
 }
 
 function commandEnv(): NodeJS.ProcessEnv {
@@ -55,6 +57,7 @@ export function retnd(build: Build, side: Side, argv: string[]): Promise<CliResu
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      side.transcript.push(stdout, stderr);
       resolveRun({ code: code ?? -1, stdout, stderr });
     });
   });
@@ -142,7 +145,7 @@ async function prepare(build: Build, label: string, anchor: number, identities: 
   const second = resolve(work, "keys", "r2.txt");
   writeFileSync(first, identities[0] + "\n", { mode: 0o600 });
   writeFileSync(second, identities[1] + "\n", { mode: 0o600 });
-  const side: Side = { work, config: resolve(work, "config.yaml"), s3, firstKey: "", secondKey: "" };
+  const side: Side = { work, config: resolve(work, "config.yaml"), s3, firstKey: "", secondKey: "", transcript: [] };
   writeFileSync(side.config, configFor(side), { mode: 0o600 });
 
   await mustRetnd(build, side, ["encryption", "policy", "patch", "--mode", "required", "--external-file", first]);
@@ -172,7 +175,7 @@ export const test = base.extend<{ twins: Twins }>({
     const cli = await prepare(build, "cli", anchor, identities);
     const stack = await bootStack(build, ui.work, buildUiBundle(resolveUiDir(build)));
     try {
-      await use({ build, ui, cli, stack });
+      await use({ build, ui, cli, stack, identities });
     } finally {
       await stack.stop();
       await ui.s3.stop();
