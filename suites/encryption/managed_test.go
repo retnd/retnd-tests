@@ -14,6 +14,8 @@ func TestAManagedKeyIsRotatedItsCopiesMovedAndTheOldKeyRetired_1517(t *testing.T
 	k1 = d.keyWith("superseded")
 	d.keyWith("active")
 
+	moveTierTo(d, "store_b")
+
 	t.Run("the dry run states the bytes it would read and write", func(t *testing.T) {
 		dry := d.must("encryption", "reencrypt", "--key", k1.id, "--dry-run")
 		expect(t, "the dry run", dry, 0, "dry run: 3 would be re-encrypted, 0 refused; nothing was changed")
@@ -29,7 +31,6 @@ func TestAManagedKeyIsRotatedItsCopiesMovedAndTheOldKeyRetired_1517(t *testing.T
 			"retnd encryption reencrypt --key "+k1.id+" --dry-run")
 	})
 
-	moveTierTo(d, "store_b")
 	run := d.retnd("encryption", "reencrypt", "--key", k1.id, "--to", "store_b")
 	expect(t, "the run", run, 0, "reencrypt: 3 planned, 0 resumed, 3 completed, 0 abandoned, 0 refused")
 
