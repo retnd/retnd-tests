@@ -5,6 +5,7 @@ import {
   startEngine,
   withEngineStopped
 } from "../harness/engine";
+import { findCorrelationId } from "../harness/correlation";
 import { expect, needs, test } from "./fixtures";
 
 /**
@@ -210,7 +211,7 @@ test.describe("Copy details, on a plain-http origin", () => {
 
       await banner.getByText("Advanced details").click();
       const advanced = await banner.locator("details").innerText();
-      const cid = advanced.match(/cid_[A-Za-z0-9]+/)?.[0];
+      const cid = findCorrelationId(advanced);
       expect(cid, "the banner carries the correlation id serve-ui logged the proxy_error under").toBeTruthy();
 
       await banner.getByRole("button", { name: "Copy details" }).click();
