@@ -198,9 +198,6 @@ test.describe("Copy details, on a plain-http origin", () => {
     test.setTimeout(300_000);
     const control = resolveEngineControl()!;
 
-    // Loaded and signed in while the engine is there, as the operator's
-    // tab was; then the engine goes away and the router carries the tab
-    // to Settings, where every card's read fails at the proxy.
     await bm.goto("/");
     await installPasteTarget(page);
 
