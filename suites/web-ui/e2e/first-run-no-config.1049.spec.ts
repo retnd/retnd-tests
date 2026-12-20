@@ -5,6 +5,7 @@ import {
   startEngine,
   withEngineStopped
 } from "../harness/engine";
+import { findCorrelationId } from "../harness/correlation";
 import { expect, needs, test } from "./fixtures";
 
 /**
@@ -197,9 +198,6 @@ test.describe("Copy details, on a plain-http origin", () => {
     test.setTimeout(300_000);
     const control = resolveEngineControl()!;
 
-    // Loaded and signed in while the engine is there, as the operator's
-    // tab was; then the engine goes away and the router carries the tab
-    // to Settings, where every card's read fails at the proxy.
     await bm.goto("/");
     await installPasteTarget(page);
 
@@ -210,7 +208,7 @@ test.describe("Copy details, on a plain-http origin", () => {
 
       await banner.getByText("Advanced details").click();
       const advanced = await banner.locator("details").innerText();
-      const cid = advanced.match(/cid_[A-Za-z0-9]+/)?.[0];
+      const cid = findCorrelationId(advanced);
       expect(cid, "the banner carries the correlation id serve-ui logged the proxy_error under").toBeTruthy();
 
       await banner.getByRole("button", { name: "Copy details" }).click();
