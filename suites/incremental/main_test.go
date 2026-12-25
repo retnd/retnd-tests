@@ -12,6 +12,7 @@ import (
 var (
 	cli      string
 	repoRoot string
+	checkout string
 )
 
 func TestMain(m *testing.M) {
@@ -44,5 +45,6 @@ func setup() error {
 		build.CLI, build.Provenance, info.BinaryVersion, info.Commit, info.Go)
 	cli = build.CLI
 	repoRoot = root
+	checkout = build.Checkout
 	return nil
 }
