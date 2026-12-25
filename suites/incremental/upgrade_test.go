@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -113,6 +114,98 @@ func putTheJournalCopyBack(t *testing.T, copyDir, journal string) {
 	}
 }
 
+func artifactStates(t *testing.T, d *deployment) map[string]string {
+	t.Helper()
+	states := map[string]string{}
+	for _, line := range strings.Split(d.must("artifacts").stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && strings.Count(fields[0], "/") >= 2 {
+			states[fields[0]] = fields[1]
+		}
+	}
+	return states
+}
+
+func copyTime(t *testing.T, copyDir string) string {
+	t.Helper()
+	m := regexp.MustCompile(`^pre-migration-(\d{8}T\d{6}Z)-schema`).FindStringSubmatch(filepath.Base(copyDir))
+	if m == nil {
+		t.Fatalf("%s is not named for the time it was taken", copyDir)
+	}
+	at, err := time.Parse("20060102T150405Z", m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at.Format(time.RFC3339)
+}
+
+func keepTheJournalAside(t *testing.T, journal string) string {
+	t.Helper()
+	aside := journal + ".after-upgrade"
+	for _, suffix := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(journal + suffix)
+		if os.IsNotExist(err) && suffix != "" {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(aside+suffix, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return aside
+}
+
+func putTheJournalAsideBack(t *testing.T, aside, journal string) {
+	t.Helper()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(journal + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(aside + suffix)
+		if os.IsNotExist(err) && suffix != "" {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(journal+suffix, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func moveOutOfTheSet(t *testing.T, setDir, safe, name string) {
+	t.Helper()
+	if err := os.MkdirAll(safe, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{name, name + ".manifest.json"} {
+		if err := os.Rename(filepath.Join(setDir, n), filepath.Join(safe, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func clearTheCollision(t *testing.T, d *deployment, setDir, safe, name, id string) {
+	t.Helper()
+	moveOutOfTheSet(t, setDir, safe, name)
+	d.must("retry", id)
+	d.retnd("run")
+}
+
+func noFailed(t *testing.T, who string, states map[string]string) {
+	t.Helper()
+	for id, state := range states {
+		if state == "FAILED" {
+			t.Errorf("%s: %s is FAILED", who, id)
+		}
+	}
+}
+
 func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 	old := build081(t)
 	root := t.TempDir()
@@ -163,6 +256,10 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 			t.Fatalf("after the upgrade the artifact set holds %v, want both files", names)
 		}
 		kept = preMigrationCopy(t, filepath.Dir(next.state))
+		sinceTheUpgrade := next.must("artifacts", "--since", copyTime(t, kept)).stdout
+		if !strings.Contains(sinceTheUpgrade, "nas/plain/two.txt") || strings.Contains(sinceTheUpgrade, "nas/plain/one.txt") {
+			t.Fatalf("artifacts --since the time of the journal copy should list exactly what was backed up since the upgrade\n%s", sinceTheUpgrade)
+		}
 	}) {
 		return
 	}
@@ -192,8 +289,24 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 		if !strings.Contains(run.both(), gateDisabledSentence081) {
 			t.Errorf("after the rollback 0.8.1 should refuse the incremental set with its one sentence\n%s", run)
 		}
-		if names := v081.artifactNames(); len(names) != 3 {
-			t.Errorf("after the rollback the artifact set holds %v, want all three files", names)
+		states := artifactStates(t, v081)
+		if len(states) != 3 {
+			t.Fatalf("after the rollback the artifact set holds %v, want all three files", states)
+		}
+		if states["nas/plain/one.txt"] != "REMOTE_RETAINED" || states["nas/plain/three.txt"] != "REMOTE_RETAINED" {
+			t.Errorf("the file 0.8.1 kept before the upgrade, and the one it kept after the rollback, should both be retained: %v", states)
+		}
+		if states["nas/plain/two.txt"] != "FAILED" {
+			t.Errorf("a file backed up after the upgrade should be the one cost of going back, FAILED under 0.8.1: %v", states)
+		}
+		clearTheCollision(t, v081, v081.path("backups", "plain"), v081.path("rollback-aside"), "two.txt", "nas/plain/two.txt")
+		states = artifactStates(t, v081)
+		noFailed(t, "0.8.1 after the runbook's step for files backed up since the upgrade", states)
+		if states["nas/plain/two.txt"] != "REMOTE_RETAINED" {
+			t.Errorf("two.txt after the runbook's step: %v", states)
+		}
+		if got, err := os.ReadFile(filepath.Join(v081.path("backups", "plain"), "two.txt")); err != nil || string(got) != "retained after the upgrade\n" {
+			t.Errorf("two.txt after the runbook's step: %q %v", got, err)
 		}
 		enabled := map[string]string{"RETND_INCREMENTAL_ENGINE": "1"}
 		to := v081.path("restored-by-081")
@@ -217,8 +330,82 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 				t.Errorf("after the rollback and back, this build does not list snapshot %s it took before", s.SnapshotID)
 			}
 		}
-		if names := next.artifactNames(); len(names) != 3 {
-			t.Errorf("after the rollback and back the artifact set holds %v, want all three files", names)
+		states := artifactStates(t, next)
+		if len(states) != 3 {
+			t.Errorf("after the rollback and back the artifact set holds %v, want all three files", states)
 		}
+		noFailed(t, "this build after the rollback and back", states)
 	})
+}
+
+func TestARolledBackFileWhoseSourceIsGoneIsKeptAndComesBack_1707(t *testing.T) {
+	old := build081(t)
+	root := t.TempDir()
+	v081 := newDeployment(t, old, root)
+	next := newDeployment(t, cli, root)
+	plain := v081.path("sources", "plain")
+	setDir := v081.path("backups", "plain")
+	safe := v081.path("rollback-kept")
+	writeFile(t, filepath.Join(plain, "one.txt"), "retained by 0.8.1\n")
+	writeFile(t, filepath.Join(v081.path("sources", "docs"), "tree.bin"), noise(7, 96<<10))
+	writeFile(t, v081.config, configWritten081(root))
+	if err := os.WriteFile(v081.path("home.passphrase"), []byte("a passphrase the operator chose 0081"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	v081.must("check")
+	v081.retnd("run")
+
+	writeFile(t, filepath.Join(plain, "two.txt"), "the only copy is retnd's\n")
+	time.Sleep(1200 * time.Millisecond)
+	next.must("check")
+	next.must("artifacts")
+	next.daemonFor(4 * time.Second)
+	next.must("run")
+	kept := preMigrationCopy(t, filepath.Dir(next.state))
+	afterUpgrade := keepTheJournalAside(t, next.state)
+	if err := os.Remove(filepath.Join(plain, "two.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	putTheJournalCopyBack(t, kept, v081.state)
+	v081.must("check")
+	v081.retnd("run")
+	states := artifactStates(t, v081)
+	noFailed(t, "0.8.1 with the source already deleted", states)
+	if _, ok := states["nas/plain/two.txt"]; ok {
+		t.Errorf("0.8.1 knows a file it was never told about: %v", states)
+	}
+	moveOutOfTheSet(t, setDir, safe, "two.txt")
+	if got, err := os.ReadFile(filepath.Join(safe, "two.txt")); err != nil || string(got) != "the only copy is retnd's\n" {
+		t.Fatalf("the copy moved out of the set is not intact: %q %v", got, err)
+	}
+	writeFile(t, filepath.Join(plain, "three.txt"), "arrived under 0.8.1\n")
+	time.Sleep(1200 * time.Millisecond)
+	v081.retnd("run")
+	if got := artifactStates(t, v081)["nas/plain/three.txt"]; got != "REMOTE_RETAINED" {
+		t.Fatalf("0.8.1 did not retain a file that arrived after the rollback: %q", got)
+	}
+
+	putTheJournalAsideBack(t, afterUpgrade, next.state)
+	for _, n := range []string{"two.txt", "two.txt.manifest.json"} {
+		if err := os.Rename(filepath.Join(safe, n), filepath.Join(setDir, n)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next.must("check")
+	next.retnd("run")
+	states = artifactStates(t, next)
+	if states["nas/plain/two.txt"] != "REMOTE_RETAINED" {
+		t.Errorf("going forward again should take the kept file back in: %v", states)
+	}
+	if states["nas/plain/three.txt"] != "FAILED" {
+		t.Errorf("a file that arrived under 0.8.1 should be the cost of going forward again, FAILED: %v", states)
+	}
+	clearTheCollision(t, next, setDir, v081.path("rollback-aside"), "three.txt", "nas/plain/three.txt")
+	states = artifactStates(t, next)
+	noFailed(t, "this build after the runbook's step", states)
+	if got, err := os.ReadFile(filepath.Join(setDir, "two.txt")); err != nil || string(got) != "the only copy is retnd's\n" {
+		t.Errorf("the kept file did not come back intact: %q %v", got, err)
+	}
 }
