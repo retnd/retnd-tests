@@ -440,9 +440,49 @@ func TestEveryStepOfTheRunbookRollbackCanBeStoppedAndRunAgain_1707(t *testing.T)
 		}
 		for _, f := range [][2]string{{"plain", "two.txt"}, {"plain", "same.txt"}, {"plain2", "same.txt"}} {
 			rb.perFile(u.next, f[0], f[1])
-			rb.perFile(u.next, f[0], f[1])
+			if again := rb.perFile(u.next, f[0], f[1]); again.code == 0 || !strings.Contains(again.both(), "is already there") {
+				t.Errorf("the per-file step run a second time should say the name is already in rollback-aside and stop\n%s", again)
+			}
 		}
 		noFailed(t, "this build after the per-file step", artifactStates(t, u.next))
+		rb.run("runbook6-rebuild", u.next)
+		u.next.retnd("run")
+		time.Sleep(1500 * time.Millisecond)
+		u.next.retnd("run")
+		u.allRetained(t, "this build after the per-file step and the rebuild", u.next)
+	})
+
+	t.Run("a build started after the migrated journal was moved aside, then the swap and the rebuild", func(t *testing.T) {
+		reset()
+		copyIn()
+		moveAside()
+		u.v081.retnd("run")
+		if _, err := os.Stat(u.v081.state); err != nil {
+			t.Fatalf("no build made a state.db of its own, so this case did not reach the half-done swap: %v", err)
+		}
+		refused := rb.try("runbook6-swap", u.v081, nil)
+		if refused.code == 0 || !strings.Contains(refused.both(), "halfway through this swap") {
+			t.Fatalf("the swap should say a build was started halfway through it\n%s", refused)
+		}
+		if digest(t, u.v081.state+".after-upgrade") != migrated {
+			t.Fatalf("the migrated journal was lost")
+		}
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if _, err := os.Stat(u.v081.state + suffix); err == nil {
+				if err := os.Rename(u.v081.state+suffix, u.v081.state+".made-by-a-start"+suffix); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		rb.run("runbook6-swap", u.v081)
+		if digest(t, u.v081.state) != original {
+			t.Errorf("state.db is not the journal from before the upgrade")
+		}
+		rb.run("runbook6-rebuild", u.v081)
+		u.v081.retnd("run")
+		time.Sleep(1500 * time.Millisecond)
+		u.v081.retnd("run")
+		u.allRetained(t, "0.8.1 after the half-done swap, the swap and the rebuild", u.v081)
 	})
 }
 
@@ -469,7 +509,9 @@ func TestARunbookRollbackAfterAFirstCycleNeedsThePerFileStep_1707(t *testing.T) 
 
 	for _, f := range [][2]string{{"plain", "two.txt"}, {"plain", "same.txt"}, {"plain2", "same.txt"}} {
 		rb.perFile(u.v081, f[0], f[1])
-		rb.perFile(u.v081, f[0], f[1])
+		if again := rb.perFile(u.v081, f[0], f[1]); again.code == 0 || !strings.Contains(again.both(), "is already there") {
+			t.Errorf("the per-file step run a second time should say the name is already in rollback-aside and stop\n%s", again)
+		}
 	}
 	u.v081.retnd("run")
 	u.allRetained(t, "0.8.1 after the per-file step", u.v081)
