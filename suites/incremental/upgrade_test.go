@@ -151,8 +151,9 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 	if !t.Run("this build starts on the 0.8.1 state directory and config", func(t *testing.T) {
 		writeFile(t, filepath.Join(plain, "two.txt"), "retained after the upgrade\n")
 		time.Sleep(1200 * time.Millisecond)
-		next.daemonFor(4 * time.Second)
 		next.must("check")
+		next.must("artifacts")
+		next.daemonFor(4 * time.Second)
 		next.must("run")
 		upgraded = succeeded(next.snapshots("nas/docs"))
 		if len(upgraded) == 0 {
