@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,10 @@ import (
 const release081 = "a2b0ee26ccf69c8a0f28a410339fbffe4e9cc4ed"
 
 const gateDisabledSentence081 = "the incremental (kopia) backup engine is disabled in this deployment"
+
+const schemaNewerSentence081 = "database schema is newer than this binary's migrations"
+
+const schemaOf081 = "23"
 
 func build081(t *testing.T) string {
 	t.Helper()
@@ -68,6 +73,46 @@ func configWritten081(root string) string {
 	}, "\n")
 }
 
+func preMigrationCopy(t *testing.T, stateDir string) string {
+	t.Helper()
+	found, err := filepath.Glob(filepath.Join(stateDir, "pre-migration-*-schema"+schemaOf081))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(found)
+	if len(found) == 0 {
+		t.Fatalf("the upgrade left no pre-migration copy of schema %s beside the journal in %s, so a build that refuses the migrated journal has no way back", schemaOf081, stateDir)
+	}
+	copyDir := found[len(found)-1]
+	for _, name := range []string{"MANIFEST", "state.db"} {
+		if _, err := os.Stat(filepath.Join(copyDir, name)); err != nil {
+			t.Fatalf("the pre-migration copy %s has no %s: %v", copyDir, name, err)
+		}
+	}
+	return copyDir
+}
+
+func putTheJournalCopyBack(t *testing.T, copyDir, journal string) {
+	t.Helper()
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Remove(journal + suffix); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		raw, err := os.ReadFile(filepath.Join(copyDir, "state.db"+suffix))
+		if os.IsNotExist(err) && suffix != "" {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(journal+suffix, raw, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 	old := build081(t)
 	root := t.TempDir()
@@ -102,11 +147,12 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 	}
 
 	var upgraded []snapshotRun
+	var kept string
 	if !t.Run("this build starts on the 0.8.1 state directory and config", func(t *testing.T) {
 		writeFile(t, filepath.Join(plain, "two.txt"), "retained after the upgrade\n")
 		time.Sleep(1200 * time.Millisecond)
-		next.must("check")
 		next.daemonFor(4 * time.Second)
+		next.must("check")
 		next.must("run")
 		upgraded = succeeded(next.snapshots("nas/docs"))
 		if len(upgraded) == 0 {
@@ -115,6 +161,12 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 		if names := next.artifactNames(); len(names) != 2 {
 			t.Fatalf("after the upgrade the artifact set holds %v, want both files", names)
 		}
+		kept = preMigrationCopy(t, filepath.Dir(next.state))
+	}) {
+		return
+	}
+
+	t.Run("this build leaves the configuration 0.8.1 wrote byte for byte", func(t *testing.T) {
 		now, err := os.ReadFile(next.config)
 		if err != nil {
 			t.Fatal(err)
@@ -122,13 +174,18 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 		if !bytes.Equal(now, written) {
 			t.Errorf("starting and running this build rewrote the configuration 0.8.1 wrote, so the way back is no longer the file it left:\n--- before\n%s\n--- after\n%s", written, now)
 		}
-	}) {
-		return
-	}
+	})
 
 	t.Run("0.8.1 starts again on what this build left", func(t *testing.T) {
 		writeFile(t, filepath.Join(plain, "three.txt"), "retained after the rollback\n")
 		time.Sleep(1200 * time.Millisecond)
+		first := v081.retnd("check")
+		if first.code != 0 {
+			if !strings.Contains(first.both(), schemaNewerSentence081) {
+				t.Fatalf("0.8.1 refuses what this build left for a reason other than the journal's schema, so the way back is not the one the CHANGELOG names\n%s", first)
+			}
+			putTheJournalCopyBack(t, kept, v081.state)
+		}
 		v081.must("check")
 		run := v081.retnd("run")
 		if !strings.Contains(run.both(), gateDisabledSentence081) {
@@ -138,21 +195,29 @@ func TestUpgradingFrom081AndRollingBackLosesNothing_1707(t *testing.T) {
 			t.Errorf("after the rollback the artifact set holds %v, want all three files", names)
 		}
 		enabled := map[string]string{"RETND_INCREMENTAL_ENGINE": "1"}
-		list := v081.retndEnv(enabled, "snapshot", "list", "nas/docs")
-		for _, s := range upgraded {
-			if !strings.Contains(list.stdout, s.SnapshotID) {
-				t.Errorf("0.8.1 with its engine enabled does not list snapshot %s this build took\n%s", s.SnapshotID, list)
-			}
-		}
 		to := v081.path("restored-by-081")
 		restore := v081.retndEnv(enabled, "snapshot", "restore", "nas/docs", "--snapshot", upgraded[0].SnapshotID, "--to", to)
 		if restore.code != 0 {
 			t.Fatalf("0.8.1 could not restore a snapshot this build wrote\n%s", restore)
 		}
 		sameTree(t, "a snapshot this build took, restored by 0.8.1", docs, to)
-		again := succeeded(next.snapshots("nas/docs"))
-		if len(again) < len(upgraded) {
-			t.Errorf("this build lists %d snapshots after the rollback and back, it had %d", len(again), len(upgraded))
+	})
+
+	t.Run("this build started again finds the snapshots the journal copy did not know", func(t *testing.T) {
+		next.daemonFor(4 * time.Second)
+		next.must("check")
+		listed := next.snapshots("nas/docs")
+		for _, s := range upgraded {
+			found := false
+			for _, l := range listed {
+				found = found || l.SnapshotID == s.SnapshotID
+			}
+			if !found {
+				t.Errorf("after the rollback and back, this build does not list snapshot %s it took before", s.SnapshotID)
+			}
+		}
+		if names := next.artifactNames(); len(names) != 3 {
+			t.Errorf("after the rollback and back the artifact set holds %v, want all three files", names)
 		}
 	})
 }
