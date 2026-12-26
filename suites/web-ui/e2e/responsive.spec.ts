@@ -86,8 +86,10 @@ test.describe("small app window", () => {
     const dialog = page.getByRole("dialog");
     const box = await dialog.boundingBox();
     expect(box).not.toBeNull();
+    const viewport = page.viewportSize();
+    expect(viewport).not.toBeNull();
     expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.height).toBeLessThanOrEqual(720);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport!.height);
   });
 
   test("the workflow run page reflows instead of clipping", async ({ bm, page }) => {
