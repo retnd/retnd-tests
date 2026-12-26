@@ -524,3 +524,108 @@ func TestARunbookRollbackAfterAFirstCycleNeedsThePerFileStep_1707(t *testing.T) 
 		}
 	}
 }
+
+func TestTheForwardBlockCanBeStoppedAtEveryLineAndRunAgain_1707(t *testing.T) {
+	u := upgradedWithFilesOfTheSameName(t)
+	rb := newRunbook(t, u.v081, u.next)
+	stateDir := filepath.Dir(u.v081.state)
+	migrated := digest(t, u.v081.state)
+	original := digest(t, filepath.Join(u.kept, "state.db"))
+	rb.run("runbook6-swap", u.v081)
+	u.v081.must("check")
+	saved := t.TempDir()
+	copyTree(t, stateDir, saved)
+
+	reset := func() {
+		if err := os.RemoveAll(stateDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(stateDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		copyTree(t, saved, stateDir)
+	}
+	rename := func(from, to string) {
+		if err := os.Rename(filepath.Join(stateDir, from), filepath.Join(stateDir, to)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	touch := func(name string) {
+		if err := os.WriteFile(filepath.Join(stateDir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(name string) bool {
+		_, err := os.Stat(filepath.Join(stateDir, name))
+		return err != nil
+	}
+
+	stops := []struct {
+		name  string
+		setup func()
+	}{
+		{"nothing done yet", func() {}},
+		{"stopped after the log of the 0.8.1 journal was moved aside", func() {
+			touch("state.db-wal")
+			touch("state.db-shm")
+			rename("state.db-wal", "state.db.rolled-back-wal")
+			if err := os.Remove(filepath.Join(stateDir, "state.db-shm")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"stopped after the 0.8.1 journal was moved aside", func() { rename("state.db", "state.db.rolled-back") }},
+		{"stopped after the log of the migrated journal was put back", func() {
+			rename("state.db", "state.db.rolled-back")
+			touch("state.db.after-upgrade-wal")
+			rename("state.db.after-upgrade-wal", "state.db-wal")
+		}},
+	}
+	for _, stop := range stops {
+		t.Run(stop.name, func(t *testing.T) {
+			reset()
+			stop.setup()
+			wal := !gone("state.db-wal")
+			res := rb.try("runbook6-forward", u.v081, nil)
+			if res.code != 0 {
+				t.Fatalf("running the forward block again after a stop failed\n%s", res)
+			}
+			if got := digest(t, u.v081.state); got != migrated {
+				t.Errorf("state.db is not the migrated journal")
+			}
+			if !gone("state.db.after-upgrade") {
+				t.Errorf("state.db.after-upgrade is still there")
+			}
+			if wal && gone("state.db-wal") {
+				t.Errorf("the log that was put back was lost")
+			}
+			if got := digest(t, filepath.Join(stateDir, "state.db.rolled-back")); got != original {
+				t.Errorf("state.db.rolled-back is not the journal from before the upgrade")
+			}
+		})
+	}
+
+	t.Run("a build started halfway made its own journal, and the block refuses and changes nothing", func(t *testing.T) {
+		reset()
+		rename("state.db", "state.db.rolled-back")
+		touch("state.db")
+		res := rb.try("runbook6-forward", u.v081, nil)
+		if res.code == 0 || !strings.Contains(res.stderr, "Nothing was changed") {
+			t.Fatalf("the block should refuse and say nothing was changed\n%s", res)
+		}
+		if gone("state.db.after-upgrade") || gone("state.db.rolled-back") {
+			t.Errorf("the block moved something")
+		}
+	})
+
+	t.Run("a forward that already finished says so and changes nothing", func(t *testing.T) {
+		reset()
+		rb.run("runbook6-forward", u.v081)
+		res := rb.try("runbook6-forward", u.v081, nil)
+		if res.code != 0 || !strings.Contains(res.stdout, "already the migrated journal") {
+			t.Fatalf("the second run should say state.db is already the migrated journal\n%s", res)
+		}
+		if got := digest(t, u.v081.state); got != migrated {
+			t.Errorf("state.db changed")
+		}
+	})
+}
