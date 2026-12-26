@@ -23,6 +23,7 @@ import {
   UNCONFIRMED_RUN_VAR,
   WORKFLOW_SET_VAR,
   createRunBaselines,
+  dumpRunsForDiagnosis,
   needsFixture,
   runAppearMs,
   newestRun,
@@ -315,6 +316,7 @@ test.describe("a workflow run, driven from the browser", () => {
     // says so.
     await withGlobalBeforeDir(bm.api, dir, async () => {
       const wf = new WorkflowScreens(page);
+      await dumpRunsForDiagnosis(bm.api, "start320");
       await wf.gotoSet(set!);
       const before = await newestRun(bm.api, set!);
     // Observed rather than initiated; see the first case in this file.

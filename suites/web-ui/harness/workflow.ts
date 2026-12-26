@@ -719,6 +719,21 @@ export const TERMINAL_RUN_STATES: Record<string, true> = {
 };
 
 /** The newest run of this set, or null when it has none. */
+export async function dumpRunsForDiagnosis(api: APIRequestContext, tag: string): Promise<void> {
+  const runs = (await readWorkflowRuns(api)) ?? [];
+  const lines = runs.map((r) => [r.backup_set_id, r.run_id, r.state, r.started_at ?? "-", r.finished_at ?? "-", String(r.duration_ms ?? "-")].join(" "));
+  console.log("DIAG " + tag + " now=" + new Date().toISOString() + " runs=" + String(runs.length) + "\n" + lines.join("\n"));
+  for (const path of ["/metrics", "/api/v1/metrics"]) {
+    try {
+      const res = await api.get(path);
+      const text = await res.text();
+      console.log("DIAG " + tag + " " + path + " " + String(res.status()) + "\n" + text.split("\n").filter((l) => /cycle|poll|overran|workflow/.test(l)).slice(0, 40).join("\n"));
+    } catch (e) {
+      console.log("DIAG " + tag + " " + path + " failed " + String(e));
+    }
+  }
+}
+
 export async function newestRun(
   api: APIRequestContext,
   backupSetId: string
@@ -777,6 +792,7 @@ export async function waitForNewRun(
       await whileWaiting();
     }
     if (Date.now() >= deadline) {
+      await dumpRunsForDiagnosis(api, "timeout " + backupSetId);
       throw new Error(
         "no new workflow run appeared for " + backupSetId + " within " +
           String(Math.round(timeoutMs / 1000)) + "s" +
