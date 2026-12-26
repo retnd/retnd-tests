@@ -44,7 +44,7 @@ func newRunbook(t *testing.T, ds ...*deployment) *runbook {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		shim := fmt.Sprintf("#!/bin/sh\nexec %q \"$@\" --config %q\n", d.bin, d.config)
+		shim := fmt.Sprintf("#!/bin/sh\ncat >/dev/null\nexec %q \"$@\" --config %q\n", d.bin, d.config)
 		if err := os.WriteFile(filepath.Join(dir, "retnd"), []byte(shim), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -71,7 +71,8 @@ func (r *runbook) try(name string, d *deployment, replace map[string]string) res
 		}
 		script = strings.Replace(script, from, to, 1)
 	}
-	cmd := exec.Command("sh", "-c", script)
+	cmd := exec.Command("bash")
+	cmd.Stdin = strings.NewReader(script)
 	cmd.Dir = r.home
 	cmd.Env = append(d.environ(nil), "HOME="+r.home, "PATH="+r.shims[d]+":"+os.Getenv("PATH"))
 	var stdout, stderr bytes.Buffer
