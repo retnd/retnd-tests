@@ -47,12 +47,11 @@ test.describe("settings", () => {
     // back as a real control (retnd#900): the Observability card saves it
     // through PATCH /observability/settings and the engine applies it on its
     // next line, so it is asserted present, by its label, and not absent.
-    for (const label of [
-      "Storage warning threshold", "Storage critical threshold",
-      "Retention policy"
-    ]) {
+    for (const label of ["Storage warning threshold", "Storage critical threshold"]) {
       await expect(page.getByText(label, { exact: true })).toBeVisible();
     }
+    await expect(page.getByRole("heading", { name: "Retention policy", exact: true })).toBeVisible();
+    await expect(page.getByRole("treeitem", { name: "Retention policy", exact: true })).toBeVisible();
     await expect(page.getByText("Polling interval", { exact: true })).toHaveCount(0);
     const logLevel = page.getByLabel("Log level", { exact: true });
     await expect(logLevel).toBeVisible();
