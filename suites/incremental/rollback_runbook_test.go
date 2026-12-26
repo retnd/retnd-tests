@@ -574,17 +574,17 @@ func TestTheForwardBlockCanBeStoppedAtEveryLineAndRunAgain_1707(t *testing.T) {
 			}
 		}},
 		{"stopped after the 0.8.1 journal was moved aside", func() { rename("state.db", "state.db.rolled-back") }},
-		{"stopped after the log of the migrated journal was put back", func() {
+		{"stopped after the migrated journal was put back and before its log", func() {
 			rename("state.db", "state.db.rolled-back")
+			rename("state.db.after-upgrade", "state.db")
 			touch("state.db.after-upgrade-wal")
-			rename("state.db.after-upgrade-wal", "state.db-wal")
 		}},
 	}
 	for _, stop := range stops {
 		t.Run(stop.name, func(t *testing.T) {
 			reset()
 			stop.setup()
-			wal := !gone("state.db-wal")
+			pendingLog := !gone("state.db.after-upgrade-wal")
 			res := rb.try("runbook6-forward", u.v081, nil)
 			if res.code != 0 {
 				t.Fatalf("running the forward block again after a stop failed\n%s", res)
@@ -595,8 +595,8 @@ func TestTheForwardBlockCanBeStoppedAtEveryLineAndRunAgain_1707(t *testing.T) {
 			if !gone("state.db.after-upgrade") {
 				t.Errorf("state.db.after-upgrade is still there")
 			}
-			if wal && gone("state.db-wal") {
-				t.Errorf("the log that was put back was lost")
+			if pendingLog && (gone("state.db-wal") || !gone("state.db.after-upgrade-wal")) {
+				t.Errorf("the log of the migrated journal was not put back")
 			}
 			if got := digest(t, filepath.Join(stateDir, "state.db.rolled-back")); got != original {
 				t.Errorf("state.db.rolled-back is not the journal from before the upgrade")
@@ -617,6 +617,48 @@ func TestTheForwardBlockCanBeStoppedAtEveryLineAndRunAgain_1707(t *testing.T) {
 		}
 	})
 
+	t.Run("a build started after the migrated journal was put back and before its log made its own log, and the block refuses and changes nothing", func(t *testing.T) {
+		reset()
+		rename("state.db", "state.db.rolled-back")
+		rename("state.db.after-upgrade", "state.db")
+		touch("state.db.after-upgrade-wal")
+		touch("state.db-wal")
+		res := rb.try("runbook6-forward", u.v081, nil)
+		if res.code == 0 || !strings.Contains(res.stderr, "Nothing was changed") {
+			t.Fatalf("the block should refuse and say nothing was changed\n%s", res)
+		}
+		if gone("state.db.after-upgrade-wal") {
+			t.Errorf("the block moved the log of the migrated journal")
+		}
+	})
+
+	t.Run("a build started after the 0.8.1 log was moved aside made another log, and the block refuses and changes nothing", func(t *testing.T) {
+		reset()
+		touch("state.db-wal")
+		rename("state.db-wal", "state.db.rolled-back-wal")
+		touch("state.db-wal")
+		res := rb.try("runbook6-forward", u.v081, nil)
+		if res.code == 0 || !strings.Contains(res.stderr, "Nothing was changed") {
+			t.Fatalf("the block should refuse and say nothing was changed\n%s", res)
+		}
+		if gone("state.db.after-upgrade") {
+			t.Errorf("the block moved the migrated journal")
+		}
+	})
+
+	t.Run("the journal the install guide moved aside, with its log, goes back with the log", func(t *testing.T) {
+		reset()
+		rename("state.db.after-upgrade", "state.db.superseded")
+		touch("state.db-wal.superseded")
+		rb.run("runbook6-forward", u.v081)
+		if got := digest(t, u.v081.state); got != migrated {
+			t.Errorf("state.db is not the migrated journal")
+		}
+		if gone("state.db-wal") || !gone("state.db-wal.superseded") || !gone("state.db.after-upgrade-wal") {
+			t.Errorf("the log of the migrated journal did not end up as state.db-wal")
+		}
+	})
+
 	t.Run("a forward that already finished says so and changes nothing", func(t *testing.T) {
 		reset()
 		rb.run("runbook6-forward", u.v081)
@@ -628,4 +670,103 @@ func TestTheForwardBlockCanBeStoppedAtEveryLineAndRunAgain_1707(t *testing.T) {
 			t.Errorf("state.db changed")
 		}
 	})
+}
+
+func (d *deployment) daemonKilled(wait time.Duration) {
+	d.t.Helper()
+	cmd := exec.Command(d.bin, "daemon", "--config", d.config)
+	cmd.Dir = d.root
+	cmd.Env = d.environ(nil)
+	if err := cmd.Start(); err != nil {
+		d.t.Fatal(err)
+	}
+	time.Sleep(wait)
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+}
+
+func TestARollbackAfterAKilledDaemonRefusesUntilItsLogIsFoldedInAndLosesNothing_1707(t *testing.T) {
+	u := upgradedWithFilesOfTheSameName(t)
+	rb := newRunbook(t, u.v081, u.next)
+	writeFile(t, u.v081.path("sources", "plain", "wal.txt"), "written while the daemon was running\n")
+	time.Sleep(1200 * time.Millisecond)
+	u.next.retnd("run")
+	time.Sleep(1500 * time.Millisecond)
+	u.next.daemonKilled(6 * time.Second)
+	log, err := os.Stat(u.v081.state + "-wal")
+	if err != nil || log.Size() == 0 {
+		t.Fatalf("the killed daemon left no log in the state directory, so this case proves nothing: %v", err)
+	}
+	before := digest(t, u.v081.state)
+
+	res := rb.try("runbook6-swap", u.v081, nil)
+	if res.code == 0 || !strings.Contains(res.stderr, "state.db-wal is still here") || !strings.Contains(res.stderr, "Nothing was changed") {
+		t.Fatalf("the swap should refuse while the log is there, and say nothing was changed\n%s", res)
+	}
+	if _, err := os.Stat(u.v081.state + ".after-upgrade"); err == nil {
+		t.Errorf("the refused swap moved the migrated journal")
+	}
+	if got := digest(t, u.v081.state); got != before {
+		t.Errorf("the refused swap changed state.db")
+	}
+
+	listed := u.next.must("artifacts", "--since", u.since).stdout
+	if !strings.Contains(listed, "nas/plain/wal.txt") {
+		t.Fatalf("the list from step 1 should show the file the daemon backed up\n%s", listed)
+	}
+	if _, err := os.Stat(u.v081.state + "-wal"); err == nil {
+		t.Fatalf("a command of the new build did not fold the log in, so the runbook's step 1 would not either")
+	}
+
+	rb.run("runbook6-swap", u.v081)
+	u.v081.must("check")
+	rb.run("runbook6-rebuild", u.v081)
+	u.v081.retnd("run")
+	if got := artifactStates(t, u.v081)["nas/plain/wal.txt"]; got != "REMOTE_RETAINED" {
+		t.Errorf("nas/plain/wal.txt is %q under 0.8.1 after the rollback, want REMOTE_RETAINED", got)
+	}
+
+	rb.run("runbook6-forward", u.v081)
+	rb.run("runbook6-rebuild", u.next)
+	if got := artifactStates(t, u.next)["nas/plain/wal.txt"]; got != "REMOTE_RETAINED" {
+		t.Errorf("nas/plain/wal.txt is %q after going forward, want REMOTE_RETAINED", got)
+	}
+	states := artifactStates(t, u.next)
+	if len(states) != 8 {
+		t.Errorf("after going forward from a killed daemon there are %d artifacts, want 8: %v", len(states), states)
+	}
+	for id, state := range states {
+		if state == "FAILED" {
+			t.Errorf("%s is FAILED after going forward from a killed daemon: %v", id, states)
+		}
+	}
+}
+
+func TestTheForwardBlockTakesTheJournalTheInstallGuideMovedAside_1707(t *testing.T) {
+	u := upgradedWithFilesOfTheSameName(t)
+	rb := newRunbook(t, u.v081, u.next)
+	stateDir := filepath.Dir(u.v081.state)
+	migrated := digest(t, u.v081.state)
+	if err := os.Rename(u.v081.state, u.v081.state+".superseded"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(u.v081.state, []byte(contentOf(t, filepath.Join(u.kept, "state.db"))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	u.v081.must("check")
+	rb.run("runbook6-rebuild", u.v081)
+	u.v081.retnd("run")
+
+	res := rb.run("runbook6-forward", u.v081)
+	if !strings.Contains(res.stdout, "migrated journal again") {
+		t.Errorf("the forward block should say the migrated journal is back\n%s", res)
+	}
+	if got := digest(t, u.v081.state); got != migrated {
+		t.Errorf("state.db is not the migrated journal after going forward from the install guide's route")
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "state.db.rolled-back")); err != nil {
+		t.Errorf("the 0.8.1 journal was not kept as state.db.rolled-back")
+	}
+	rb.run("runbook6-rebuild", u.next)
+	u.allRetained(t, "after going forward from the install guide's route", u.next)
 }

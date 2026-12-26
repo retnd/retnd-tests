@@ -199,7 +199,7 @@ func (m *mediumDeployment) allVerify(who string) {
 	}
 }
 
-func TestTheRebuildRunsForEverySetAndNothingOnTheMediumIsTouchedWhenANameIsReused_1707(t *testing.T) {
+func TestTheRebuildRunsOnBothSidesAndNothingOnTheMediumIsTouchedWhenANameIsReused_1707(t *testing.T) {
 	m := upgradedWithEveryKindOfSet(t, "bucket-a")
 	v081, next := m.v081, m.next
 	before := map[string][32]byte{}
@@ -208,6 +208,7 @@ func TestTheRebuildRunsForEverySetAndNothingOnTheMediumIsTouchedWhenANameIsReuse
 			before[s+"/"+n] = m.fingerprint(s, n)
 		}
 	}
+	plain := map[string]byte{"one.dump": 2, "late.dump": 22, "new.dump": 12}
 	unchanged := func(who string) {
 		t.Helper()
 		for key, want := range before {
@@ -216,12 +217,9 @@ func TestTheRebuildRunsForEverySetAndNothingOnTheMediumIsTouchedWhenANameIsReuse
 				t.Errorf("%s: the copy of nas/%s on the medium was overwritten", who, key)
 			}
 		}
-		for i, s := range []string{"plainoff"} {
-			_ = i
-			for n, seed := range map[string]byte{"one.dump": 2, "late.dump": 22, "new.dump": 12} {
-				if !m.holdsPlaintext(s, n, seed) {
-					t.Errorf("%s: the plaintext copy of nas/%s/%s no longer holds the bytes it was given", who, s, n)
-				}
+		for n, seed := range plain {
+			if !m.holdsPlaintext("plainoff", n, seed) {
+				t.Errorf("%s: the plaintext copy of nas/plainoff/%s no longer holds the bytes it was given", who, n)
 			}
 		}
 	}
@@ -267,8 +265,15 @@ func TestTheRebuildRunsForEverySetAndNothingOnTheMediumIsTouchedWhenANameIsReuse
 	unchanged("after the source wrote the same names again")
 
 	m.rb.run("runbook6-forward", v081)
-	next.must("check")
+	m.rb.run("runbook6-rebuild", next)
 	next.daemonFor(4 * time.Second)
+	m.cycles(next)
+	for _, s := range []string{"enc", "plainoff"} {
+		before[s+"/three.dump"] = m.fingerprint(s, "three.dump")
+	}
+	plain["three.dump"] = 32
+	m.sourceAll("three.dump", 71, 0)
+	time.Sleep(1200 * time.Millisecond)
 	m.cycles(next)
 	after := artifactStates(t, next)
 	t.Logf("new build, going forward: %v", after)
@@ -282,8 +287,4 @@ func TestTheRebuildRunsForEverySetAndNothingOnTheMediumIsTouchedWhenANameIsReuse
 		}
 	}
 
-	back := next.retnd("catalog", "rebuild")
-	t.Logf("the rebuild with the new build:\n%s", back)
-	t.Logf("new build after that rebuild: %v", artifactStates(t, next))
-	unchanged("after the rebuild with the new build")
 }
